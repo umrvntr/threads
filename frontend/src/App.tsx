@@ -1,0 +1,360 @@
+import React, { useState, useEffect } from 'react';
+import { Send, MessageSquare, Shield, Activity, Terminal, RefreshCw, Sparkles, Monitor, Copy, Check } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState<'post' | 'comment' | 'monitor'>('post');
+  const [postText, setPostText] = useState('');
+  const [commentText, setCommentText] = useState('');
+  const [postId, setPostId] = useState('');
+  const [monitorId, setMonitorId] = useState('');
+  const [monitoredComments, setMonitoredComments] = useState<any[]>([]);
+
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiSuggestions, setAiSuggestions] = useState<any[]>([]);
+  const [showAi, setShowAi] = useState(false);
+
+  const [status, setStatus] = useState<{ healthy: boolean; bot_status: string; username: string }>({ healthy: false, bot_status: 'disconnected', username: '' });
+  const [logs, setLogs] = useState<{ id: string; msg: string; type: 'info' | 'error' | 'success' }[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    checkHealth();
+    const interval = setInterval(checkHealth, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const checkHealth = async () => {
+    try {
+      const res = await fetch('http://localhost:8000/api/health');
+      const data = await res.json();
+      setStatus(data);
+    } catch (e) {
+      setStatus({ healthy: false, bot_status: 'error', username: '' });
+    }
+  };
+
+  const addLog = (msg: string, type: 'info' | 'error' | 'success' = 'info') => {
+    setLogs(prev => [{ id: Math.random().toString(), msg, type }, ...prev].slice(0, 10));
+  };
+
+  const handlePost = async () => {
+    if (!postText) return;
+    setLoading(true);
+    try {
+      const res = await fetch('http://localhost:8000/api/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: postText })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        addLog(`Post created! ID: ${data.media_id}`, 'success');
+        setPostText('');
+      } else {
+        addLog(data.detail || 'Failed to post', 'error');
+      }
+    } catch (e) {
+      addLog('Network error', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleComment = async () => {
+    if (!commentText || !postId) return;
+    setLoading(true);
+    try {
+      const res = await fetch('http://localhost:8000/api/comments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ post_id: postId, text: commentText })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        addLog(`Comment added!`, 'success');
+        setCommentText('');
+      } else {
+        addLog(data.detail || 'Failed to comment', 'error');
+      }
+    } catch (e) {
+      addLog('Network error', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMonitor = async () => {
+    if (!monitorId) return;
+    setLoading(true);
+    try {
+      const res = await fetch(`http://localhost:8000/api/posts/${monitorId}/comments`);
+      const data = await res.json();
+      if (res.ok) {
+        setMonitoredComments(data.comments || []);
+        addLog(`Fetched ${data.count} comments`, 'success');
+      } else {
+        addLog(data.detail || 'Failed to fetch comments', 'error');
+      }
+    } catch (e) {
+      addLog('Network error', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAiGenerate = async () => {
+    if (!aiPrompt) return;
+    setLoading(true);
+    try {
+      const res = await fetch('http://localhost:8000/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: aiPrompt })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setAiSuggestions(data.generated);
+      }
+    } catch (e) {
+      addLog('AI Generation failed', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="container" style={{ maxWidth: '1000px', margin: '0 auto', padding: '20px' }}>
+      {/* Header */}
+      <header className="animate-fade-in glass" style={{ marginBottom: '20px', padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: '16px' }}>
+        <div>
+          <h1 className="gradient-text" style={{ fontSize: '2rem', fontWeight: '800', margin: 0 }}>THREADS BOT</h1>
+          <p style={{ color: 'var(--text-dim)', marginTop: '4px', fontSize: '0.9rem' }}>
+            {status.username ? `Logged in as @${status.username}` : 'Not connected'}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <div className="glass" style={{ padding: '8px 16px', borderRadius: '20px', display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(0,0,0,0.2)' }}>
+            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: status.bot_status === 'connected' ? '#10b981' : '#f43f5e' }}></div>
+            <span style={{ fontSize: '0.8rem', fontWeight: '600' }}>{status.bot_status.toUpperCase()}</span>
+          </div>
+        </div>
+      </header>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: '20px' }}>
+        <main>
+          {/* Tabs */}
+          <div className="glass" style={{ padding: '6px', marginBottom: '20px', display: 'flex', gap: '4px', borderRadius: '12px' }}>
+            {[
+              { id: 'post', icon: Send, label: 'Compose' },
+              { id: 'comment', icon: MessageSquare, label: 'Reply' },
+              { id: 'monitor', icon: Monitor, label: 'Monitor' }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as any)}
+                className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                style={{
+                  flex: 1,
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: activeTab === tab.id ? 'rgba(255,255,255,0.1)' : 'transparent',
+                  color: activeTab === tab.id ? 'white' : 'var(--text-dim)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  fontWeight: '500',
+                  transition: 'all 0.2s'
+                }}
+              >
+                <tab.icon size={18} /> {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Content Area */}
+          <AnimatePresence mode="wait">
+            {activeTab === 'post' && (
+              <motion.div
+                key="post"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="glass"
+                style={{ padding: '24px', borderRadius: '16px' }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}>
+                  <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}><Send size={20} color="var(--primary)" /> NEW THREAD</h3>
+                  <button
+                    onClick={() => setShowAi(!showAi)}
+                    style={{ background: 'linear-gradient(135deg, #6366f1, #a855f7)', border: 'none', padding: '6px 12px', borderRadius: '20px', color: 'white', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', cursor: 'pointer' }}
+                  >
+                    <Sparkles size={14} /> AI Assist
+                  </button>
+                </div>
+
+                {showAi && (
+                  <div className="glass" style={{ marginBottom: '20px', padding: '16px', background: 'rgba(99, 102, 241, 0.1)', borderRadius: '12px', border: '1px solid rgba(99, 102, 241, 0.2)' }}>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <input
+                        className="input-field"
+                        placeholder="What should we post about?"
+                        value={aiPrompt}
+                        onChange={e => setAiPrompt(e.target.value)}
+                        style={{ flex: 1 }}
+                      />
+                      <button className="btn-primary" onClick={handleAiGenerate} disabled={loading}>
+                        {loading ? <RefreshCw className="animate-spin" size={16} /> : 'Generate'}
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px' }}>
+                      {aiSuggestions.map((s, i) => (
+                        <div key={i}
+                          onClick={() => setPostText(s.text)}
+                          style={{ padding: '10px', background: 'rgba(0,0,0,0.2)', borderRadius: '8px', cursor: 'pointer', fontSize: '0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                          className="hover-bright"
+                        >
+                          {s.text}
+                          <Copy size={14} color="var(--text-dim)" />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <textarea
+                  className="input-field"
+                  rows={6}
+                  placeholder="What's happening?"
+                  value={postText}
+                  onChange={(e) => setPostText(e.target.value)}
+                  style={{ resize: 'none', fontSize: '1.1rem', lineHeight: '1.5' }}
+                />
+
+                <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end' }}>
+                  <button className="btn-primary" onClick={handlePost} disabled={loading || !postText} style={{ padding: '10px 24px', fontSize: '1rem' }}>
+                    {loading ? <RefreshCw className="animate-spin" size={18} /> : <Send size={18} />}
+                    PUBLISH
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'comment' && (
+              <motion.div
+                key="comment"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="glass"
+                style={{ padding: '24px', borderRadius: '16px' }}
+              >
+                <h3 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}><MessageSquare size={20} color="var(--secondary)" /> REPLY TO THREAD</h3>
+                <input
+                  className="input-field"
+                  placeholder="Paste Thread ID here..."
+                  value={postId}
+                  onChange={(e) => setPostId(e.target.value)}
+                  style={{ marginBottom: '16px' }}
+                />
+                <textarea
+                  className="input-field"
+                  rows={4}
+                  placeholder="Write your reply..."
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  style={{ resize: 'none' }}
+                />
+                <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end' }}>
+                  <button className="btn-primary" onClick={handleComment} disabled={loading || !commentText || !postId}>
+                    {loading ? <RefreshCw className="animate-spin" size={18} /> : <MessageSquare size={18} />}
+                    REPLY
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'monitor' && (
+              <motion.div
+                key="monitor"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="glass"
+                style={{ padding: '24px', borderRadius: '16px' }}
+              >
+                <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
+                  <input
+                    className="input-field"
+                    placeholder="Thread ID to monitor"
+                    value={monitorId}
+                    onChange={(e) => setMonitorId(e.target.value)}
+                    style={{ flex: 1 }}
+                  />
+                  <button className="btn-primary" onClick={handleMonitor} disabled={loading || !monitorId}>
+                    <RefreshCw size={18} className={loading ? "animate-spin" : ""} /> FETCH
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '400px', overflowY: 'auto' }}>
+                  {monitoredComments.length === 0 ? (
+                    <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '40px' }}>
+                      No comments fetched yet
+                    </div>
+                  ) : (
+                    monitoredComments.map((comment: any) => (
+                      <div key={comment.pk} className="glass" style={{ padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '8px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                          <span style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>@{comment.user.username}</span>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>ID: {comment.pk}</span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.95rem' }}>{comment.text}</p>
+                        <button
+                          onClick={() => {
+                            setActiveTab('comment');
+                            setPostId(comment.pk);
+                            setCommentText(`@${comment.user.username} `);
+                          }}
+                          style={{ marginTop: '8px', background: 'transparent', border: '1px solid var(--text-dim)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: '4px', fontSize: '0.8rem', cursor: 'pointer' }}
+                        >
+                          Reply
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+
+        <aside>
+          <div className="glass" style={{ padding: '20px', height: '100%', borderRadius: '16px', display: 'flex', flexDirection: 'column' }}>
+            <h3 style={{ fontSize: '0.9rem', color: 'var(--text-dim)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Terminal size={16} /> SYSTEM LOGS
+            </h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, overflowY: 'auto' }}>
+              {logs.length === 0 && <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', fontStyle: 'italic' }}>System ready.</p>}
+              {logs.map(log => (
+                <div key={log.id} style={{ fontSize: '0.8rem', padding: '10px', borderRadius: '8px', background: 'rgba(0,0,0,0.2)', borderLeft: `3px solid ${log.type === 'success' ? '#10b981' : log.type === 'error' ? '#f43f5e' : 'var(--primary)'}` }}>
+                  {log.msg}
+                </div>
+              ))}
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <style>{`
+         .animate-spin { animation: spin 1s linear infinite; }
+         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+         .hover-bright:hover { background: rgba(255,255,255,0.1) !important; }
+      `}</style>
+    </div>
+  );
+};
+
+export default App;

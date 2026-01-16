@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.env
+.session.json
+.threads_session.json
+*.log
+node_modules/
+dist/
+build/
+.DS_Store
+*.pyc
+old_broken_code/
+cleanup/
