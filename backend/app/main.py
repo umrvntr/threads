@@ -97,6 +97,19 @@ async def get_comments(post_id: str):
         
     return result
 
+@app.get("/api/feed")
+async def get_feed(limit: int = 20):
+    if not bot:
+        raise HTTPException(status_code=503, detail="Bot not initialized")
+        
+    loop = asyncio.get_event_loop()
+    result = await loop.run_in_executor(None, bot.get_user_feed, None, limit)
+    
+    if not result.get('success'):
+        raise HTTPException(status_code=500, detail=result.get('error', 'Unknown error'))
+        
+    return result
+
 @app.post("/api/ai/generate")
 async def generate_content(req: AIRequest):
     """

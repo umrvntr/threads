@@ -9,6 +9,7 @@ const App = () => {
   const [postId, setPostId] = useState('');
   const [monitorId, setMonitorId] = useState('');
   const [monitoredComments, setMonitoredComments] = useState<any[]>([]);
+  const [feed, setFeed] = useState<any[]>([]);
 
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiSuggestions, setAiSuggestions] = useState<any[]>([]);
@@ -92,7 +93,7 @@ const App = () => {
       const data = await res.json();
       if (res.ok) {
         setMonitoredComments(data.comments || []);
-        addLog(`Fetched ${data.count} comments`, 'success');
+        addLog(`Fetched ${data.count} comments for post ${monitorId}`, 'success');
       } else {
         addLog(data.detail || 'Failed to fetch comments', 'error');
       }
@@ -102,6 +103,30 @@ const App = () => {
       setLoading(false);
     }
   };
+
+  const handleFetchFeed = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('http://localhost:8000/api/feed');
+      const data = await res.json();
+      if (res.ok) {
+        setFeed(data.posts || []);
+        addLog(`Fetched ${data.posts?.length || 0} recent posts`, 'success');
+      } else {
+        addLog('Failed to fetch feed', 'error');
+      }
+    } catch (e) {
+      addLog('Network error fetching feed', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'monitor' && feed.length === 0) {
+      handleFetchFeed();
+    }
+  }, [activeTab, feed.length]); // Added feed.length to dependency array to re-fetch if feed is empty
 
   const handleAiGenerate = async () => {
     if (!aiPrompt) return;
@@ -297,34 +322,71 @@ const App = () => {
                   <button className="btn-primary" onClick={handleMonitor} disabled={loading || !monitorId}>
                     <RefreshCw size={18} className={loading ? "animate-spin" : ""} /> FETCH
                   </button>
+                  <button onClick={handleFetchFeed} style={{ background: 'transparent', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }} title="Refresh Feed">
+                    <RefreshCw size={16} />
+                  </button>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '400px', overflowY: 'auto' }}>
-                  {monitoredComments.length === 0 ? (
-                    <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '40px' }}>
-                      No comments fetched yet
-                    </div>
-                  ) : (
-                    monitoredComments.map((comment: any) => (
-                      <div key={comment.pk} className="glass" style={{ padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '8px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                          <span style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>@{comment.user.username}</span>
-                          <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>ID: {comment.pk}</span>
-                        </div>
-                        <p style={{ margin: 0, fontSize: '0.95rem' }}>{comment.text}</p>
-                        <button
-                          onClick={() => {
-                            setActiveTab('comment');
-                            setPostId(comment.pk);
-                            setCommentText(`@${comment.user.username} `);
-                          }}
-                          style={{ marginTop: '8px', background: 'transparent', border: '1px solid var(--text-dim)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: '4px', fontSize: '0.8rem', cursor: 'pointer' }}
-                        >
-                          Reply
-                        </button>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(200px, 1fr) 2fr', gap: '20px' }}>
+                  {/* Feed List */}
+                  <div style={{ borderRight: '1px solid rgba(255,255,255,0.1)', paddingRight: '20px', maxHeight: '500px', overflowY: 'auto' }}>
+                    <h4 style={{ marginBottom: '12px', color: 'var(--text-dim)', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Recent Threads</h4>
+                    {feed.length === 0 && <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', fontStyle: 'italic' }}>Loading posts...</p>}
+                    {feed.map(post => (
+                      <div
+                        key={post.id}
+                        onClick={() => { setMonitorId(post.id); handleMonitor(); }}
+                        className="hover-bright"
+                        style={{
+                          padding: '10px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          marginBottom: '8px',
+                          background: monitorId === post.id ? 'rgba(99, 102, 241, 0.2)' : 'transparent',
+                          border: monitorId === post.id ? '1px solid rgba(99, 102, 241, 0.4)' : 'none'
+                        }}
+                      >
+                        <p style={{ margin: 0, fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {post.text || 'Media Post'}
+                        </p>
+                        <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
+                          {new Date(post.created_at * 1000).toLocaleDateString()}
+                        </span>
                       </div>
-                    ))
-                  )}
+                    ))}
+                  </div>
+
+                  {/* Comments Area */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '500px', overflowY: 'auto' }}>
+                    <h4 style={{ marginBottom: '12px', color: 'var(--text-dim)', fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Comments</h4>
+                    {monitoredComments.length === 0 ? (
+                      <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '40px' }}>
+                        Select a post to view comments
+                      </div>
+                    ) : (
+                      monitoredComments.map((comment: any) => (
+                        <div key={comment.pk} className="glass" style={{ padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: '8px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                            <span style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>@{comment.user.username}</span>
+                            <div style={{ display: 'flex', gap: '8px' }}>
+                              <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>ID: {comment.pk}</span>
+                            </div>
+                          </div>
+                          <p style={{ margin: 0, fontSize: '0.95rem' }}>{comment.text}</p>
+                          <button
+                            onClick={() => {
+                              setActiveTab('comment');
+                              setPostId(comment.pk);
+                              setCommentText(`@${comment.user.username} `);
+                            }}
+                            style={{ marginTop: '8px', background: 'transparent', border: '1px solid var(--text-dim)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: '4px', fontSize: '0.8rem', cursor: 'pointer' }}
+                          >
+                            Reply
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               </motion.div>
             )}

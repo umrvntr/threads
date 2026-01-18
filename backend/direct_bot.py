@@ -218,6 +218,80 @@ class DirectThreadsBot:
         except Exception as e:
             print(f"\n[{timestamp}] ❌ Exception: {e}")
             return {'success': False, 'error': str(e)}
+
+    def get_user_feed(self, user_id: str = None, limit: int = 20) -> Dict:
+        """
+        Fetch user's recent Threads posts
+        """
+        target_id = user_id or self.user_id
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        print(f"\n[{timestamp}] Fetching feed for user {target_id}...")
+        
+        # Threads specific timeline endpoint - Trying Candidate 2
+        url = f"https://i.instagram.com/api/v1/text_feed/{target_id}/profile/"
+        
+        try:
+            response = self.session.get(url, timeout=30)
+            
+            # Check for non-200 status codes which might return HTML
+            if response.status_code != 200:
+                print(f"[{timestamp}] ⚠️ HTTP {response.status_code}")
+            
+            try:
+                result = response.json()
+                
+                if result.get('status') == 'ok':
+                    # Use 'threads' key as discovered
+                    threads = result.get('threads', [])
+                    
+                    posts = []
+                    
+                    posts = []
+                    
+                    for thread in threads:
+                        # Each thread has 'thread_items', the first one is usually the parent post
+                        thread_items = thread.get('thread_items', [])
+                        
+                        if not thread_items:
+                            continue
+                            
+                        # Get the main post (first item)
+                        item = thread_items[0]
+                        
+                        # Check for 'post' key which is common in Threads
+                        post_data = item.get('post', item.get('media', item))
+                        
+                        # Extract ID and Caption
+                        pk = post_data.get('pk') or post_data.get('id')
+                        caption = post_data.get('caption', {})
+                        text = caption.get('text', '') if caption else ''
+
+                        if pk:
+                             created_at = post_data.get('taken_at', 0)
+                             posts.append({
+                                 'id': pk,
+                                 'text': text or '[No text/Media]',
+                                 'created_at': created_at,
+                                 'code': post_data.get('code', '')
+                             })
+                    
+                    print(f"[{timestamp}] ✅ Found {len(posts)} recent posts")
+                    return {'success': True, 'posts': posts[:limit]}
+                else:
+                    error_msg = result.get('message', 'Unknown error')
+                    print(f"[{timestamp}] ❌ API Error: {error_msg}")
+                    return {'success': False, 'error': error_msg}
+
+            except json.JSONDecodeError:
+                print(f"\n[{timestamp}] ❌ Invalid JSON response from feed endpoint")
+                print(f"[DEBUG] Status Code: {response.status_code}")
+                print(f"[DEBUG] Response (first 500 chars): {response.text[:500]}")
+                return {'success': False, 'error': 'Invalid JSON response (likely HTML error page)'}
+                
+        except Exception as e:
+            print(f"[{timestamp}] ❌ Exception: {e}")
+            return {'success': False, 'error': str(e)}
+
     
     def auto_post(self, messages: List[str], interval: int = 60):
         """Post multiple messages with delays"""
@@ -258,6 +332,7 @@ Usage:
     python direct_bot.py --file messages.txt [interval]
     python direct_bot.py --comments POST_ID
     python direct_bot.py --reply POST_ID "Your reply"
+    python direct_bot.py --feed
     python direct_bot.py --test
 
 Examples:
@@ -265,6 +340,7 @@ Examples:
     python direct_bot.py --file my_posts.txt 120
     python direct_bot.py --comments 3811414973726087851
     python direct_bot.py --reply 3811414973726087851 "Great post!"
+    python direct_bot.py --feed
     python direct_bot.py --test
         """)
         return
@@ -279,6 +355,16 @@ Examples:
             print(f"Final Result: {json.dumps(result, indent=2)}")
             print(f"{'='*60}")
         
+        elif sys.argv[1] == '--feed':
+            # Fetch user feed
+            result = bot.get_user_feed()
+            print(f"\n{'='*60}")
+            print(f"Final Result: Fetched {len(result.get('posts', []))} posts")
+            if result.get('posts'):
+                for p in result['posts']:
+                    print(f"- {p['id']}: {p['text'][:30]}...")
+            print(f"{'='*60}")
+
         elif sys.argv[1] == '--comments':
             # Fetch comments for a post
             if len(sys.argv) < 3:
@@ -289,6 +375,9 @@ Examples:
             result = bot.get_comments(post_id)
             print(f"\n{'='*60}")
             print(f"Final Result: Fetched {result.get('count', 0)} comments")
+            # Print explicit error if any
+            if not result.get('success'):
+                print(f"Error: {result.get('error')}")
             print(f"{'='*60}")
         
         elif sys.argv[1] == '--reply':
