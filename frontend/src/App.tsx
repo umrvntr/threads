@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Send, MessageSquare, Shield, Activity, Terminal, RefreshCw, Sparkles, Monitor, Copy, Check } from 'lucide-react';
+import { Send, MessageSquare, Shield, Activity, Terminal, RefreshCw, Sparkles, Monitor, Copy, Check, LogOut, Lock } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const App = () => {
@@ -19,6 +19,13 @@ const App = () => {
   const [logs, setLogs] = useState<{ id: string; msg: string; type: 'info' | 'error' | 'success' }[]>([]);
   const [loading, setLoading] = useState(false);
 
+  // Login state
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+
   useEffect(() => {
     checkHealth();
     const interval = setInterval(checkHealth, 30000);
@@ -30,8 +37,64 @@ const App = () => {
       const res = await fetch('http://localhost:8000/api/health');
       const data = await res.json();
       setStatus(data);
+      // Update login state based on bot status
+      setIsLoggedIn(data.bot_status === 'connected' && !!data.username);
     } catch (e) {
       setStatus({ healthy: false, bot_status: 'error', username: '' });
+      setIsLoggedIn(false);
+    }
+  };
+
+  const handleLogin = async () => {
+    if (!username || !password) {
+      setLoginError('Please enter both username and password');
+      return;
+    }
+
+    setIsLoggingIn(true);
+    setLoginError('');
+
+    try {
+      const res = await fetch('http://localhost:8000/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+
+      const data = await res.json();
+
+      if (res.ok) {
+        setIsLoggedIn(true);
+        setPassword(''); // Clear password for security
+        addLog(`Logged in as @${username}`, 'success');
+        checkHealth(); // Refresh status
+      } else {
+        setLoginError(data.detail || 'Login failed');
+        addLog(data.detail || 'Login failed', 'error');
+      }
+    } catch (e) {
+      setLoginError('Network error. Please try again.');
+      addLog('Login network error', 'error');
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      const res = await fetch('http://localhost:8000/api/logout', {
+        method: 'POST'
+      });
+
+      if (res.ok) {
+        setIsLoggedIn(false);
+        setUsername('');
+        setPassword('');
+        addLog('Logged out successfully', 'info');
+        checkHealth();
+      }
+    } catch (e) {
+      addLog('Logout error', 'error');
     }
   };
 
@@ -148,6 +211,98 @@ const App = () => {
     }
   };
 
+  // Login Screen
+  if (!isLoggedIn) {
+    return (
+      <div className="container" style={{ maxWidth: '450px', margin: '0 auto', padding: '20px', minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="glass"
+          style={{ padding: '40px', borderRadius: '20px', textAlign: 'center' }}
+        >
+          <div style={{ marginBottom: '30px' }}>
+            <Lock size={48} color="var(--primary)" style={{ margin: '0 auto 16px' }} />
+            <h1 className="gradient-text" style={{ fontSize: '2.5rem', fontWeight: '800', margin: 0 }}>THREADS BOT</h1>
+            <p style={{ color: 'var(--text-dim)', marginTop: '8px', fontSize: '1rem' }}>
+              Login with your Threads credentials
+            </p>
+          </div>
+
+          {loginError && (
+            <div style={{
+              padding: '12px',
+              marginBottom: '20px',
+              background: 'rgba(244, 63, 94, 0.1)',
+              border: '1px solid rgba(244, 63, 94, 0.3)',
+              borderRadius: '8px',
+              color: '#f43f5e',
+              fontSize: '0.9rem'
+            }}>
+              {loginError}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
+            <input
+              className="input-field"
+              type="text"
+              placeholder="Username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handleLogin()}
+              disabled={isLoggingIn}
+              style={{ fontSize: '1rem', padding: '14px' }}
+            />
+            <input
+              className="input-field"
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handleLogin()}
+              disabled={isLoggingIn}
+              style={{ fontSize: '1rem', padding: '14px' }}
+            />
+          </div>
+
+          <button
+            className="btn-primary"
+            onClick={handleLogin}
+            disabled={isLoggingIn || !username || !password}
+            style={{
+              width: '100%',
+              padding: '14px',
+              fontSize: '1rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px'
+            }}
+          >
+            {isLoggingIn ? (
+              <>
+                <RefreshCw className="animate-spin" size={18} />
+                Logging in...
+              </>
+            ) : (
+              <>
+                <Lock size={18} />
+                LOGIN
+              </>
+            )}
+          </button>
+
+          <p style={{ marginTop: '20px', fontSize: '0.8rem', color: 'var(--text-dim)' }}>
+            Your credentials are used to authenticate with Threads.<br />
+            Sessions are stored locally and securely.
+          </p>
+        </motion.div>
+      </div>
+    );
+  }
+
+  // Main App (when logged in)
   return (
     <div className="container" style={{ maxWidth: '1000px', margin: '0 auto', padding: '20px' }}>
       {/* Header */}
@@ -163,6 +318,26 @@ const App = () => {
             <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: status.bot_status === 'connected' ? '#10b981' : '#f43f5e' }}></div>
             <span style={{ fontSize: '0.8rem', fontWeight: '600' }}>{status.bot_status.toUpperCase()}</span>
           </div>
+          <button
+            onClick={handleLogout}
+            className="glass"
+            style={{
+              padding: '8px 16px',
+              borderRadius: '20px',
+              background: 'rgba(244, 63, 94, 0.1)',
+              border: '1px solid rgba(244, 63, 94, 0.3)',
+              color: '#f43f5e',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '0.8rem',
+              fontWeight: '600'
+            }}
+          >
+            <LogOut size={14} />
+            LOGOUT
+          </button>
         </div>
       </header>
 
